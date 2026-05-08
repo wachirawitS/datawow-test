@@ -180,80 +180,31 @@ npm run lint            # ESLint check
 
 #### Database Indexing
 
-Adding the right indexes is the highest-ROI step before anything else.
+ในกรณีแรกสิ่งที่ทำง่ายที่สุด คือการทำ Indexing database โดยเลือก field ที่มีการใช้ค้นหาบ่อยๆ ครับ
 
-```sql
--- Speed up "find my reservations" and the uniqueness check (one active reservation per user per concert)
-CREATE INDEX idx_reservations_user_concert ON reservations (user_id, concert_id, status);
+### Database Complex Query
 
--- Speed up the admin history page which orders by newest first
-CREATE INDEX idx_reservations_created_at ON reservations (created_at DESC);
+หากมีการ Join ที่ซับซ้อนมากและกระทบกับ Performance อาจจะพิจารณาการทำ Read Model โดยเฉพาะเพื่อ Query ออกมาแสดงผลได้เลย แต่จะมีความยากในการ implement
 
--- Speed up concert list sorted by creation date
-CREATE INDEX idx_concerts_created_at ON concerts (created_at DESC);
-```
+### Database Replication
 
-Without these, every reservation lookup performs a full-table scan. With them, PostgreSQL resolves the query via index seek — query time drops from O(n) to O(log n) at any scale.
+หากมีการอ่านที่เยอะมาก หรือมีการทำ Report แล้วไม่อยากให้ส่งผลกระทบกับ Primary DB การทำ Repication ก็จะช่วยเรื่องนี้ได้ครับ
 
 #### Caching with Redis
 
-Not every request needs to hit the database. Read-heavy, infrequently-changing data is a good candidate for caching.
-
-| Data | Cache TTL | Invalidation trigger |
-|------|-----------|----------------------|
-| `GET /concerts` list | 60 s | Admin creates or deletes a concert |
-| Individual concert detail | 120 s | Concert updated or deleted |
-| Reservation count per concert | 5 s | Any reservation is made or cancelled |
-
-Implementation strategy in NestJS:
-
-```typescript
-// Cache-aside pattern: read cache first, fall back to DB, then repopulate
-async getConcerts(): Promise<Concert[]> {
-  const cached = await this.redis.get('concerts:all');
-  if (cached) return JSON.parse(cached);
-
-  const concerts = await this.concertRepo.find({ order: { createdAt: 'DESC' } });
-  await this.redis.set('concerts:all', JSON.stringify(concerts), 'EX', 60);
-  return concerts;
-}
-```
-
-For reservation counts that need near-real-time accuracy, a shorter TTL (5 s) limits the blast radius of stale data without eliminating the cache benefit entirely.
+ในกรณีที่มีการดึงข้อมูลที่เหมือนๆ กัน หรือเป็นข้อมูลที่ไม่ได้มีการเปลี่ยนแปลงบ่อย การทำ Caching ไว้ที่ Redis สำหรับการตอบกลับเลย ก็จะลดจำนวนการ Process ของ Service ลดการเข้าถึง Database ได้
 
 #### CDN for the Frontend
 
-Static assets (JS bundles, CSS, images, fonts) are served from the Next.js server by default. Under high load this is wasteful. Placing a CDN in front of the frontend:
-
-- Serves static assets from edge nodes geographically close to the user — latency drops from ~100 ms to ~5 ms
-- Reduces origin load by offloading ~80–90% of static requests
-- Next.js's `Cache-Control: public, max-age=31536000, immutable` on hashed assets means CDN nodes can cache indefinitely
-
-For dynamic pages (SSR), CDN edge caching with a short TTL (10–30 s) or stale-while-revalidate can dramatically reduce origin hits during traffic spikes.
+กรณีการเข้ารูปภาพที่ใช้บ่อยๆ อาจจะพิจาณาการใช้ CDN (AWS Cloudfront) มาเพื่อช่วยให้เข้าถึงได้เร็ว หรือกรณีที่ภาพมีความใหญ่ เราอาจจะมี Background Async Image Processing สำหรับทำ Thumnail (S3 + SQS + Lambda) แล้วใช้ภาพ Thumnail แทนภาพจริง
 
 #### Horizontal Scaling of the Backend
 
-The NestJS API is stateless — authentication is JWT-based, so no session affinity is needed. This allows running multiple backend replicas behind a load balancer:
-
-```
-[Load Balancer]
-   ├── NestJS instance 1
-   ├── NestJS instance 2
-   └── NestJS instance N
-        └── Shared PostgreSQL (+ Read Replica for heavy reads)
-```
-
-A **read replica** handles all `SELECT` queries (concert lists, reservation history), keeping the primary database free for writes. This is especially effective for the admin history page which is read-only but can return thousands of rows.
+กรณีหากมี User ใช้งานเยอะๆ อาจจะพิจารณาการทำ Horizontal Scaling สำหรับขยาย Service (AWS ASG + AWS ELB)
 
 #### Pagination
 
-`GET /concerts` and `GET /reservations` should never return unbounded result sets. Cursor-based pagination is preferred over offset for large tables:
-
-```
-GET /reservations?cursor=<last_seen_id>&limit=50
-```
-
-Offset pagination (`LIMIT 50 OFFSET 10000`) becomes slow as the offset grows because the database still scans the skipped rows. Cursor pagination always seeks to a known row via index, making it O(log n) regardless of page number.
+การทำ Pagination เพื่อจำกัดขนาดของ Response ก็จะช่วยเรื่อง Performance
 
 ---
 
@@ -261,72 +212,12 @@ Offset pagination (`LIMIT 50 OFFSET 10000`) becomes slow as the offset grows bec
 
 > How do you handle 1,000 users trying to reserve the last 10 seats at the exact same millisecond?
 
-#### The Problem
+#### Pessimistic Locking
 
-Without protection, two transactions can read `reservedSeats = 9` simultaneously, both decide there is one seat left, and both insert a reservation — resulting in `reservedSeats = 11` when `totalSeats = 10`. This is a classic **lost update** problem.
+วิธีที่ใช้ใน Project นี้คือการทำ **Pessimistic Locking** (`SELECT ... FOR UPDATE`) ครับ โดยก่อนที่จะตรวจสอบว่าที่นั่งเหลือพอไหม จะล็อก row นั้นไว้ก่อน ทำให้ Transaction อื่นต้องรอจนกว่าจะปล่อย Lock ป้องกันการอ่านค่าซ้ำกันพร้อมกัน และไม่มีทางเกิด Overbooking ได้
 
-#### Current Implementation: Pessimistic Locking
+#### Message Queue
 
-The `reserve()` method wraps the entire operation in a transaction and acquires an **exclusive row lock** on the concert row before reading the seat count:
+สำหรับ Scale ที่ใหญ่มากๆ อาจพิจารณาใช้ **Message Queue** (เช่น SQS หรือ RabbitMQ) ให้ทุก Request ไปเข้าคิวก่อน แล้วมี Consumer ดึงออกมาประมวลผลทีละรายการ วิธีนี้ช่วยลด Lock Contention ที่ Database ได้ดี แต่การจองจะกลายเป็น Async ผู้ใช้จะยังไม่รู้ผลทันที ซึ่งอาจไม่เหมาะกับระบบที่ต้องการ Confirm แบบ Real-time
 
-```typescript
-await this.dataSource.transaction(async (manager) => {
-  // SELECT ... FOR UPDATE — only one transaction holds this lock at a time
-  const concert = await manager.findOne(Concert, {
-    where: { id: dto.concertId },
-    lock: { mode: 'pessimistic_write' },
-  });
 
-  if (concert.reservedSeats >= concert.totalSeats) {
-    throw new ConflictException('Concert is fully booked');
-  }
-
-  // Check for duplicate reservation
-  const existing = await manager.findOne(Reservation, {
-    where: { userId, concertId: dto.concertId, status: 'ACTIVE' },
-  });
-  if (existing) throw new ConflictException('Already reserved');
-
-  // Safe to write — lock is held
-  concert.reservedSeats += 1;
-  await manager.save(concert);
-  return manager.save(manager.create(Reservation, { userId, concertId: dto.concertId }));
-});
-```
-
-**What happens when 1,000 requests arrive simultaneously:**
-
-1. All 1,000 transactions try to acquire `SELECT ... FOR UPDATE` on the same concert row
-2. PostgreSQL queues them — only one holds the lock at any point in time
-3. Transaction 1 succeeds (seats 1–1), releases the lock
-4. Transaction 2 acquires the lock, reads the updated count, succeeds (seat 2), releases
-5. …this continues until `reservedSeats === totalSeats`
-6. Transactions 11–1000 read the full count and receive `ConflictException` — no over-booking
-
-**Guarantee:** Because the lock is held for the duration of the transaction, there is no window in which two concurrent transactions can both see available capacity and both succeed beyond the limit. The database enforces this at the storage engine level, regardless of application-level concurrency.
-
-#### Alternative: Optimistic Locking
-
-Pessimistic locking serializes all reservations for the same concert, which creates a queue under high load. An alternative is **optimistic locking** using a version counter:
-
-```typescript
-@VersionColumn()
-version: number;
-
-// In the service:
-const concert = await repo.findOne({ where: { id } }); // no lock
-concert.reservedSeats += 1;
-await repo.save(concert); // throws OptimisticLockVersionMismatchError if version changed
-```
-
-If two transactions read `version = 5` simultaneously, only the first `UPDATE WHERE version = 5` succeeds. The second finds `version = 6` and retries. Optimistic locking is better for **low-contention** scenarios (most of the time seats are available). For the "last 10 seats with 1,000 simultaneous users" scenario, pessimistic locking is more appropriate because the retry storm from optimistic locking would amplify load rather than reduce it.
-
-#### Alternative: Message Queue
-
-For extreme scale, a **message queue** (e.g., Redis LPUSH / BRPOP, or RabbitMQ) serializes reservations without holding database locks:
-
-```
-1,000 users → [Queue] → single consumer → DB write (no lock contention)
-```
-
-The consumer processes one reservation at a time in FIFO order. Advantages: no lock queuing in the database, the queue absorbs traffic spikes, and failed reservations can be retried. Trade-off: the reservation is no longer synchronous — the user receives a "queued" acknowledgement and must poll or receive a webhook when confirmed. For a concert ticketing system where instant confirmation is expected, this UX trade-off may not be acceptable unless combined with a reservation hold/confirm flow.
