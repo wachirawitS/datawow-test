@@ -6,7 +6,7 @@ export default function UserDashboardLayout({ children }: { children: React.Reac
     <RouteGuard>
       <div className="flex h-screen overflow-hidden bg-white">
         <UserSidebar />
-        <main className="flex-1 overflow-y-auto bg-gray-bg">
+        <main className="flex-1 overflow-y-auto bg-gray-bg pt-14 md:pt-0">
           {children}
         </main>
       </div>
