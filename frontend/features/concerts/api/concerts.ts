@@ -1,4 +1,4 @@
-import { apiFetch } from './api';
+import { apiFetch } from '@/features/shared/lib/api';
 
 export interface Concert {
   id: string;

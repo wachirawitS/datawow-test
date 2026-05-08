@@ -1,5 +1,5 @@
-import AdminSidebar from '@/components/AdminSidebar';
-import RouteGuard from '@/components/RouteGuard';
+import AdminSidebar from '@/features/admin/components/AdminSidebar';
+import RouteGuard from '@/features/shared/components/RouteGuard';
 
 export default function AdminDashboardLayout({ children }: { children: React.ReactNode }) {
   return (

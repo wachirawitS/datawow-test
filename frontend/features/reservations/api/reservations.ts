@@ -1,5 +1,5 @@
-import { apiFetch } from './api';
-import type { Concert } from './concerts';
+import { apiFetch } from '@/features/shared/lib/api';
+import type { Concert } from '@/features/concerts/api/concerts';
 
 export type ReservationStatus = 'ACTIVE' | 'CANCELLED';
 

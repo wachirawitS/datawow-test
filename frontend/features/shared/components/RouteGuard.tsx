@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth } from '@/features/auth/hooks/useAuth';
 
 interface RouteGuardProps {
   requiredRole?: 'ADMIN' | 'USER';
@@ -18,7 +18,6 @@ export default function RouteGuard({ requiredRole, children }: RouteGuardProps) 
     if (!role) {
       router.replace(requiredRole === 'ADMIN' ? '/admin/login' : '/user/login');
     } else if (requiredRole === 'ADMIN' && role !== 'ADMIN') {
-      // Only admin pages are strictly role-gated
       router.replace('/user/home');
     }
   }, [ready, role, requiredRole, router]);

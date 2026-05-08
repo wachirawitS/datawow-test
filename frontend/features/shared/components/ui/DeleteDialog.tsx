@@ -9,10 +9,8 @@ interface DeleteDialogProps {
 export default function DeleteDialog({ concertName, onCancel, onConfirm }: DeleteDialogProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/30" onClick={onCancel} />
 
-      {/* Dialog */}
       <div className="relative bg-white rounded-2xl shadow-xl p-6 w-80 flex flex-col items-center gap-4">
         <button onClick={onCancel} className="absolute top-3 right-3 text-white bg-danger rounded-full w-6 h-6 flex items-center justify-center hover:opacity-90">
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

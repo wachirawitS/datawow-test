@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { decodeToken, getToken, type JwtPayload } from '@/lib/auth';
+import { decodeToken, getToken, type JwtPayload } from '@/features/auth/api/auth';
 
 interface AuthState {
   ready: boolean;

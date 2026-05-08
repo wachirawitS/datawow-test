@@ -1,5 +1,5 @@
-import UserSidebar from '@/components/UserSidebar';
-import RouteGuard from '@/components/RouteGuard';
+import UserSidebar from '@/features/user/components/UserSidebar';
+import RouteGuard from '@/features/shared/components/RouteGuard';
 
 export default function UserDashboardLayout({ children }: { children: React.ReactNode }) {
   return (

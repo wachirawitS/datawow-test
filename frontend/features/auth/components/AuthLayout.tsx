@@ -11,7 +11,6 @@ interface AuthLayoutProps {
 export default function AuthLayout({ quote, description, children }: AuthLayoutProps) {
   return (
     <div className="flex min-h-screen">
-      {/* Left panel */}
       <div className="hidden md:flex w-1/2 bg-primary flex-col justify-between p-10">
         <div className="flex items-center gap-3">
           <div className="h-7 w-7 rounded-full bg-white" />
@@ -23,7 +22,6 @@ export default function AuthLayout({ quote, description, children }: AuthLayoutP
         </div>
       </div>
 
-      {/* Right panel */}
       <div className="flex-1 flex flex-col items-center justify-center bg-white px-8 py-12">
         <div className="w-full max-w-md">{children}</div>
       </div>
